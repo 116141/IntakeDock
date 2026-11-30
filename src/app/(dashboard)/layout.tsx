@@ -3,6 +3,8 @@ import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { isTenantSubscriptionActive } from '@/lib/billing/subscription-guard';
 import { IntakeDockSidebar } from '@/components/dashboard/IntakeDockSidebar';
+import { PolicyAcceptanceGate } from '@/components/policies/PolicyAcceptanceGate';
+import { POLICY_CATALOG, type PolicyKey } from '@/schemas/policy.schema';
 
 export default async function DashboardLayout({
   children,
@@ -41,6 +43,29 @@ export default async function DashboardLayout({
 
   if (!tenant) {
     redirect('/onboarding');
+  }
+
+  const { data: acceptances, error: policyError } = await supabase
+    .from('id_policy_acceptances')
+    .select('policy_key, version')
+    .eq('user_id', user.id);
+
+  if (!policyError) {
+    const agreedSet = new Set(
+      (acceptances ?? []).map((row) => `${row.policy_key}:${row.version}`)
+    );
+    const agreedKeys: PolicyKey[] = POLICY_CATALOG.filter((p) =>
+      agreedSet.has(`${p.key}:${p.version}`)
+    ).map((p) => p.key);
+
+    if (agreedKeys.length < POLICY_CATALOG.length) {
+      return (
+        <PolicyAcceptanceGate
+          tenantName={tenant.name}
+          initialAgreedKeys={agreedKeys}
+        />
+      );
+    }
   }
 
   const active = isTenantSubscriptionActive(tenant);
